@@ -56,6 +56,7 @@ WORKDIR /app
 # Install system dependencies
 # Note: libgl1 and libglib2.0-0 are required for OpenCV (used by mineru)
 # Rust is required for building tiktoken and other packages without pre-built wheels
+# zlib1g-dev is required for building zlib-state (dependency of ir-datasets)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     git \
@@ -67,6 +68,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxrender1 \
     pkg-config \
     libssl-dev \
+    zlib1g-dev \
     && rm -rf /var/lib/apt/lists/* \
     && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 

@@ -66,33 +66,48 @@ def get_reranker_model():
     return _reranker_model
 
 
-def reranker_func(query: str, documents: list[str]) -> list[float]:
+async def reranker_func(query: str, documents: list[str], top_n: int = None) -> list[dict]:
     """
-    Rerank documents based on query relevance
+    Rerank documents based on query relevance (async version for LightRAG)
     
     Args:
         query: Query text
         documents: List of document texts to rerank
+        top_n: Number of top results to return (optional)
         
     Returns:
-        List of relevance scores (higher is more relevant)
+        List of dicts with 'score' and 'index' keys, sorted by score (highest first)
     """
     reranker = get_reranker_model()
-    if reranker is None:
-        # Fallback: return uniform scores if model not available
-        return [1.0] * len(documents)
+    if reranker is None or len(documents) == 0:
+        # Fallback: return original order with uniform scores
+        return [{"score": 1.0, "index": i} for i in range(len(documents))]
     
     # Prepare pairs for reranking
     pairs = [[query, doc] for doc in documents]
     
-    # Compute scores
-    scores = reranker.compute_score(pairs, normalize=True)
+    # Compute scores (run in thread pool since it's CPU-intensive)
+    import asyncio
+    loop = asyncio.get_event_loop()
+    scores = await loop.run_in_executor(
+        None, 
+        lambda: reranker.compute_score(pairs, normalize=True)
+    )
     
     # Ensure scores is a list
     if not isinstance(scores, list):
         scores = [scores]
     
-    return scores
+    # Create list of dicts and sort by score (descending)
+    # LightRAG expects 'relevance_score' key
+    scored_indices = [{"relevance_score": float(score), "index": i} for i, score in enumerate(scores)]
+    scored_indices.sort(key=lambda x: x["relevance_score"], reverse=True)
+    
+    # Apply top_n if specified
+    if top_n is not None and top_n > 0:
+        scored_indices = scored_indices[:top_n]
+    
+    return scored_indices
 
 
 class KnowledgeBaseInitializer:
@@ -412,7 +427,9 @@ class KnowledgeBaseInitializer:
                 llm_model_func=llm_model_func,
                 vision_model_func=vision_model_func,
                 embedding_func=embedding_func,
-                rerank_model_func=reranker_func,  # Add reranker function
+                lightrag_kwargs={
+                    "rerank_model_func": reranker_func,  # Pass reranker to LightRAG
+                },
             )
 
         # Ensure LightRAG is initialized
