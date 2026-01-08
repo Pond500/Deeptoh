@@ -41,6 +41,56 @@ logger = get_logger("KnowledgeInit")
 from src.knowledge.extract_numbered_items import process_content_list
 
 
+# Global reranker model (lazy initialization)
+_reranker_model = None
+
+
+def get_reranker_model():
+    """Get or initialize the reranker model (singleton pattern)"""
+    global _reranker_model
+    if _reranker_model is None:
+        try:
+            from FlagEmbedding import FlagReranker
+            _reranker_model = FlagReranker(
+                'BAAI/bge-reranker-v2-m3',
+                use_fp16=True  # Use FP16 for faster inference
+            )
+            logger.info("Loaded reranker model: BAAI/bge-reranker-v2-m3")
+        except Exception as e:
+            logger.warning(f"Failed to load reranker model: {e}")
+            _reranker_model = None
+    return _reranker_model
+
+
+def reranker_func(query: str, documents: list[str]) -> list[float]:
+    """
+    Rerank documents based on query relevance
+    
+    Args:
+        query: Query text
+        documents: List of document texts to rerank
+        
+    Returns:
+        List of relevance scores (higher is more relevant)
+    """
+    reranker = get_reranker_model()
+    if reranker is None:
+        # Fallback: return uniform scores if model not available
+        return [1.0] * len(documents)
+    
+    # Prepare pairs for reranking
+    pairs = [[query, doc] for doc in documents]
+    
+    # Compute scores
+    scores = reranker.compute_score(pairs, normalize=True)
+    
+    # Ensure scores is a list
+    if not isinstance(scores, list):
+        scores = [scores]
+    
+    return scores
+
+
 class DocumentAdder:
     """Add documents to existing knowledge base"""
 
@@ -235,10 +285,13 @@ class DocumentAdder:
         embedding_cfg = self.embedding_cfg
         embedding_api_key = embedding_cfg["api_key"] or self.api_key
         embedding_base_url = embedding_cfg["base_url"] or self.base_url
+        
+        # IMPORTANT: openai_embed is already an EmbeddingFunc with hardcoded dim=1536
+        # We need to use .func (unwrapped version) and wrap it with our own dim
         embedding_func = EmbeddingFunc(
             embedding_dim=embedding_cfg["dim"],
             max_token_size=embedding_cfg["max_tokens"],
-            func=lambda texts: openai_embed(
+            func=lambda texts: openai_embed.func(  # Use .func to avoid double-wrapping
                 texts,
                 model=embedding_cfg["model"],
                 api_key=embedding_api_key,
@@ -282,7 +335,7 @@ class DocumentAdder:
                 await rag.process_document_complete(
                     file_path=str(doc_file),
                     output_dir=str(self.content_list_dir),
-                    parse_method="auto",
+                    parse_method="unstructured",
                 )
                 logger.info(f"  ✓ Successfully processed: {doc_file.name}")
                 processed_files.append(doc_file)

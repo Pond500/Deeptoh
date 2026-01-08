@@ -31,6 +31,7 @@ from lightrag.utils import EmbeddingFunc
 from raganything import RAGAnything, RAGAnythingConfig
 
 from src.core.core import get_embedding_config, get_llm_config
+from src.parsers.docling_parser import parse_document_with_docling_async
 
 load_dotenv(dotenv_path=".env", override=False)
 
@@ -42,6 +43,56 @@ logger = get_logger("KnowledgeInit")
 # Import numbered items extraction functionality
 from src.knowledge.extract_numbered_items import process_content_list
 from src.knowledge.progress_tracker import ProgressStage, ProgressTracker
+
+
+# Global reranker model (lazy initialization)
+_reranker_model = None
+
+
+def get_reranker_model():
+    """Get or initialize the reranker model (singleton pattern)"""
+    global _reranker_model
+    if _reranker_model is None:
+        try:
+            from FlagEmbedding import FlagReranker
+            _reranker_model = FlagReranker(
+                'BAAI/bge-reranker-v2-m3',
+                use_fp16=True  # Use FP16 for faster inference
+            )
+            logger.info("Loaded reranker model: BAAI/bge-reranker-v2-m3")
+        except Exception as e:
+            logger.warning(f"Failed to load reranker model: {e}")
+            _reranker_model = None
+    return _reranker_model
+
+
+def reranker_func(query: str, documents: list[str]) -> list[float]:
+    """
+    Rerank documents based on query relevance
+    
+    Args:
+        query: Query text
+        documents: List of document texts to rerank
+        
+    Returns:
+        List of relevance scores (higher is more relevant)
+    """
+    reranker = get_reranker_model()
+    if reranker is None:
+        # Fallback: return uniform scores if model not available
+        return [1.0] * len(documents)
+    
+    # Prepare pairs for reranking
+    pairs = [[query, doc] for doc in documents]
+    
+    # Compute scores
+    scores = reranker.compute_score(pairs, normalize=True)
+    
+    # Ensure scores is a list
+    if not isinstance(scores, list):
+        scores = [scores]
+    
+    return scores
 
 
 class KnowledgeBaseInitializer:
@@ -156,6 +207,65 @@ class KnowledgeBaseInitializer:
             logger.info(f"  ✓ Copied: {source_path.name}")
 
         return copied_files
+
+    def _format_docling_content(self, content_list: list, doc_name: str) -> str:
+        """
+        Format Docling parser output for LightRAG
+        
+        Args:
+            content_list: List of content chunks from Docling
+            doc_name: Document name for metadata
+            
+        Returns:
+            Formatted text string for LightRAG indexing
+        """
+        formatted_parts = []
+        formatted_parts.append(f"# Document: {doc_name}\n")
+        
+        for chunk in content_list:
+            chunk_type = chunk.get("type", "paragraph")
+            text = chunk.get("text", "").strip()
+            page = chunk.get("page", 0)
+            
+            if not text:
+                continue
+            
+            # Add section with metadata
+            formatted_parts.append(f"\n## [Page {page}] [{chunk_type}]\n")
+            formatted_parts.append(text)
+            
+            # Handle tables specially
+            if chunk_type == "table" and "table_data" in chunk:
+                try:
+                    table_text = self._format_table(chunk["table_data"])
+                    if table_text:
+                        formatted_parts.append(f"\n{table_text}\n")
+                except Exception as e:
+                    logger.warning(f"Could not format table: {e}")
+            
+            # Handle images
+            if chunk_type == "image":
+                image_path = chunk.get("image_path", "")
+                caption = chunk.get("caption", "")
+                if caption:
+                    formatted_parts.append(f"\nImage caption: {caption}\n")
+        
+        return "\n".join(formatted_parts)
+    
+    def _format_table(self, table_data) -> str:
+        """Format table data as markdown table"""
+        try:
+            if hasattr(table_data, "rows"):
+                rows = []
+                for row in table_data.rows:
+                    if hasattr(row, "cells"):
+                        row_text = " | ".join([str(cell.text) if hasattr(cell, "text") else str(cell) for cell in row.cells])
+                        rows.append(f"| {row_text} |")
+                return "\n".join(rows)
+            return "[Table content]"
+        except Exception as e:
+            logger.warning(f"Table formatting error: {e}")
+            return "[Table content]"
 
     async def process_documents(self):
         """Process documents using RAG-Anything"""
@@ -281,10 +391,13 @@ class KnowledgeBaseInitializer:
         embedding_cfg = self.embedding_cfg
         embedding_api_key = embedding_cfg["api_key"] or self.api_key
         embedding_base_url = embedding_cfg["base_url"] or self.base_url
+        
+        # IMPORTANT: openai_embed is already an EmbeddingFunc with hardcoded dim=1536
+        # We need to use .func (unwrapped version) and wrap it with our own dim
         embedding_func = EmbeddingFunc(
             embedding_dim=embedding_cfg["dim"],
             max_token_size=embedding_cfg["max_tokens"],
-            func=lambda texts: openai_embed(
+            func=lambda texts: openai_embed.func(  # Use .func to avoid double-wrapping
                 texts,
                 model=embedding_cfg["model"],
                 api_key=embedding_api_key,
@@ -299,6 +412,7 @@ class KnowledgeBaseInitializer:
                 llm_model_func=llm_model_func,
                 vision_model_func=vision_model_func,
                 embedding_func=embedding_func,
+                rerank_model_func=reranker_func,  # Add reranker function
             )
 
         # Ensure LightRAG is initialized
@@ -316,16 +430,40 @@ class KnowledgeBaseInitializer:
             )
 
             try:
-                # Use RAGAnything's process_document_complete method
-                # This method handles document parsing, content extraction, and insertion
-                await rag.process_document_complete(
-                    file_path=str(doc_file),
-                    output_dir=str(self.content_list_dir),
-                    parse_method="auto",
-                )
-                logger.info(f"  ✓ Successfully processed: {doc_file.name}")
+                # Check which parser to use
+                parser_type = os.getenv("PARSER_TYPE", "docling").lower()
+                
+                if parser_type == "docling":
+                    # Use Docling parser (ARM-compatible)
+                    logger.info(f"Using Docling parser for {doc_file.name}")
+                    content_list = await parse_document_with_docling_async(
+                        file_path=str(doc_file),
+                        output_dir=str(self.images_dir)  # Save images here
+                    )
+                    
+                    # Convert Docling output to text format for LightRAG
+                    text_content = self._format_docling_content(content_list, doc_file.stem)
+                    
+                    # Insert into LightRAG using async method
+                    await rag.lightrag.ainsert(text_content)
+                    
+                    # Save content list for reference
+                    content_list_file = self.content_list_dir / f"{doc_file.stem}.json"
+                    with open(content_list_file, 'w', encoding='utf-8') as f:
+                        json.dump(content_list, f, indent=2, ensure_ascii=False)
+                    
+                    logger.info(f"  ✓ Successfully processed with Docling: {doc_file.name}")
+                else:
+                    # Use RAGAnything/MinerU (original method)
+                    logger.info(f"Using MinerU parser for {doc_file.name}")
+                    await rag.process_document_complete(
+                        file_path=str(doc_file),
+                        output_dir=str(self.content_list_dir),
+                        parse_method="unstructured",
+                    )
+                    logger.info(f"  ✓ Successfully processed with MinerU: {doc_file.name}")
 
-                # Content list should be automatically saved in output_dir
+                # Content list should be saved
                 doc_name = doc_file.stem
                 content_list_file = self.content_list_dir / f"{doc_name}.json"
                 if content_list_file.exists():

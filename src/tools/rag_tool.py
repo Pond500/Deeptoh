@@ -27,6 +27,55 @@ from src.knowledge.manager import KnowledgeBaseManager
 load_dotenv(project_root / "DeepTutor.env", override=False)
 load_dotenv(project_root / ".env", override=False)
 
+# Global reranker model (lazy initialization)
+_reranker_model = None
+
+
+def get_reranker_model():
+    """Get or initialize the reranker model (singleton pattern)"""
+    global _reranker_model
+    if _reranker_model is None:
+        try:
+            from FlagEmbedding import FlagReranker
+            _reranker_model = FlagReranker(
+                'BAAI/bge-reranker-v2-m3',
+                use_fp16=True  # Use FP16 for faster inference
+            )
+            print("[RAG Tool] Loaded reranker model: BAAI/bge-reranker-v2-m3")
+        except Exception as e:
+            print(f"[RAG Tool] Warning: Failed to load reranker model: {e}")
+            _reranker_model = None
+    return _reranker_model
+
+
+def reranker_func(query: str, documents: list[str]) -> list[float]:
+    """
+    Rerank documents based on query relevance
+    
+    Args:
+        query: Query text
+        documents: List of document texts to rerank
+        
+    Returns:
+        List of relevance scores (higher is more relevant)
+    """
+    reranker = get_reranker_model()
+    if reranker is None:
+        # Fallback: return uniform scores if model not available
+        return [1.0] * len(documents)
+    
+    # Prepare pairs for reranking
+    pairs = [[query, doc] for doc in documents]
+    
+    # Compute scores
+    scores = reranker.compute_score(pairs, normalize=True)
+    
+    # Ensure scores is a list
+    if not isinstance(scores, list):
+        scores = [scores]
+    
+    return scores
+
 
 async def rag_search(
     query: str,
@@ -199,10 +248,12 @@ async def rag_search(
         return llm_model_func(prompt, system_prompt, history_messages, **kwargs)
 
     # Define embedding function
+    # IMPORTANT: openai_embed is already an EmbeddingFunc with hardcoded dim=1536
+    # We need to use .func (unwrapped version) and wrap it with our own dim
     embedding_func = EmbeddingFunc(
         embedding_dim=embedding_dim,
         max_token_size=embedding_max_tokens,
-        func=lambda texts: openai_embed(
+        func=lambda texts: openai_embed.func(  # Use .func to avoid double-wrapping
             texts,
             model=embedding_model,
             api_key=embedding_api_key,
@@ -225,6 +276,7 @@ async def rag_search(
             llm_model_func=llm_model_func,
             # vision_model_func=vision_model_func,
             embedding_func=embedding_func,
+            rerank_model_func=reranker_func,  # Add reranker function
         )
 
         # Ensure initialization
