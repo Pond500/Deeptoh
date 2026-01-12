@@ -2,7 +2,9 @@ server:
   backend_port: 8001
   frontend_port: 3782
 system:
-  language: en
+  # System language for agent prompts and responses
+  # Options: en (English), zh (Chinese), th (Thai)
+  language: th
 paths:
   user_data_dir: ./data/user
   knowledge_bases_dir: ./data/knowledge_bases

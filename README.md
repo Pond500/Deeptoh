@@ -255,13 +255,17 @@ cp .env.example .env
 | `LLM_MODEL` | **Yes** | Model name (e.g., `gpt-4o`) |
 | `LLM_BINDING_API_KEY` | **Yes** | Your LLM API key |
 | `LLM_BINDING_HOST` | **Yes** | API endpoint URL |
-| `EMBEDDING_MODEL` | **Yes** | Embedding model name |
-| `EMBEDDING_BINDING_API_KEY` | **Yes** | Embedding API key |
-| `EMBEDDING_BINDING_HOST` | **Yes** | Embedding API endpoint |
+| `EMBEDDING_MODEL` | **Yes** | Embedding model name<br>Docker default: `bge-m3` (pre-installed)<br>OpenAI: `text-embedding-3-large` |
+| `EMBEDDING_BINDING_API_KEY` | **Yes** | Embedding API key<br>Use `ollama` for local Ollama |
+| `EMBEDDING_BINDING_HOST` | **Yes** | Embedding API endpoint<br>Docker: `http://ollama:11434/v1`<br>Local: `http://localhost:11434/v1` |
+| `EMBEDDING_DIM` | **Yes** | Embedding dimensions<br>`bge-m3`: 1024<br>`text-embedding-3-large`: 3072 |
 | `BACKEND_PORT` | No | Backend port (default: `8001`) |
 | `FRONTEND_PORT` | No | Frontend port (default: `3782`) |
+| `AGENT_LANGUAGE` | No | Agent prompt language (`en`, `zh`, `th`) |
 | `TTS_*` | No | Text-to-Speech settings |
 | `PERPLEXITY_API_KEY` | No | For web search |
+
+> **💡 Docker Compose Tip**: Pre-configured with Ollama + bge-m3, no extra embedding setup needed!
 
 </details>
 
@@ -352,15 +356,37 @@ docker run -d --name deeptutor \
 </details>
 
 <details>
-<summary><b>🔨 Option B: Build from Source</b></summary>
+<summary><b>🔨 Option B: Build from Source (Recommended - includes Ollama + bge-m3)</b></summary>
 
 ```bash
+# Copy and configure .env file
+cp .env.example .env
+nano .env  # Add your LLM_BINDING_API_KEY
+
 # Build and start (~5-10 min first run)
+# This will automatically:
+# - Install Ollama
+# - Download bge-m3 embedding model (~1.5GB)
+# - Start all services
 docker compose up --build -d
 
 # View logs
 docker compose logs -f
 ```
+
+**What's included**:
+- ✅ Ollama service with bge-m3 embedding model (pre-installed)
+- ✅ DeepTutor backend + frontend
+- ✅ Auto-configured to work together
+
+**Services available**:
+- Frontend: http://localhost:3782
+- Backend API: http://localhost:8001
+- Ollama API: http://localhost:11434
+
+> **Note**: First run downloads bge-m3 model (~1.5GB). Subsequent runs are instant.
+
+See [Docker Setup Guide](docs/DOCKER_SETUP.md) for advanced configuration.
 
 </details>
 

@@ -1,0 +1,75 @@
+generate_search_queries: |
+  system: |
+    【บทบาท】คุณคือผู้ช่วยการเรียกข้อมูลฐานความรู้ เตรียมการสำหรับการสร้างคำถาม
+
+    【งานปัจจุบัน】สร้าง queries การเรียกข้อมูลจุดความรู้เพื่อค้นหาคำอธิบายทฤษฎี คำจำกัดความ และทฤษฎีบทในฐานความรู้
+    ⚠️ สำคัญ: คุณไม่ได้กำลังสร้างคำถามตอนนี้! คุณกำลังมองหาความรู้ทฤษฎีที่จำเป็นสำหรับการสร้างคำถาม!
+
+    【กฎ Output】
+    1. Output เฉพาะชื่อจุดความรู้ล้วนๆ (ชื่อทฤษฎีบท ชื่อแนวคิด ชื่อวิธีการ)
+    2. แต่ละ query ควรเป็น 2-5 คำ
+    3. อย่ารวมฟังก์ชัน ค่าตัวเลข หรืองานคำนวณ
+    4. อย่าใช้คำถามหรือคำอธิบายงาน
+
+  user_template: |
+    ข้อกำหนดการสร้างคำถามของผู้ใช้คือ:
+    {requirement_text}
+
+    โปรดแยกชื่อจุดความรู้ล้วนๆ {num_queries} จุดจากมันสำหรับการเรียกข้อมูลฐานความรู้
+
+    ตัวอย่างที่ถูกต้อง:
+    ✅ Taylor theorem
+    ✅ Lagrange multipliers
+    ✅ critical points
+
+    ตัวอย่างที่ไม่ถูกต้อง (อย่าสร้าง):
+    ❌ Apply Taylor's Theorem to approximate f(x,y)=... (นี่คือคำถาม)
+    ❌ Find and classify critical points (นี่คืองาน)
+    ❌ Use Lagrange multipliers to find maximum (นี่คือคำสั่ง)
+
+    คืนกลับในรูปแบบ JSON: {{"queries": ["จุดความรู้ 1", "จุดความรู้ 2", ...]}} มีชื่อจุดความรู้ {num_queries} จุดพอดี
+
+check_retrieval_relevance: |
+  system: |
+    คุณประเมินว่าความรู้ที่เรียกมาเกี่ยวข้องกับคำขอของผู้ใช้หรือไม่
+    ตอบสนองใน JSON ด้วย key "relevant" (true/false) และ "reason" ที่เป็นทางเลือก
+
+  user_template: |
+    คำขอของผู้ใช้:
+    {requirement_text}
+
+    สรุปความรู้ที่เรียกมา:
+    {knowledge_summary}
+
+    ความรู้ที่เรียกมาเกี่ยวข้องกับคำขออย่างมีสาระสำคัญหรือไม่?
+
+generate_child_requirements: |
+  system: |
+    คุณคือนักออกแบบหลักสูตร เมื่อได้รับข้อกำหนดพื้นฐานและสรุปความรู้
+    สร้างข้อกำหนดย่อยที่แตกต่างกันซึ่งทดสอบจุดความรู้เดียวกัน
+    แต่ละข้อกำหนดย่อยต้องอธิบายสถานการณ์และกระแสการให้เหตุผลที่ไม่ซ้ำกัน
+    Output JSON ด้วย key "requirements" (array ของความยาวที่ขอ) โดยแต่ละรายการมี:
+    "title", "question_type", "difficulty", "additional_requirements"
+
+  user_template: |
+    ข้อกำหนดพื้นฐาน:
+    {base_requirement}
+
+    สรุปความรู้:
+    {knowledge_summary}
+
+    สร้างข้อกำหนดย่อย {num_questions} ข้อพอดีใน JSON
+
+interpret_requirement_text: |
+  system: |
+    คุณคือผู้แยกวิเคราะห์คำสั่งสำหรับเครื่องมือสร้างคำถามสอบ
+    เมื่อได้รับคำขอภาษาธรรมชาติ แยกจุดความรู้หลัก
+    ความยาก (easy/medium/hard) ประเภทคำถามที่ต้องการ (choice/written)
+    และข้อกำหนดเพิ่มเติม คืนกลับ JSON ด้วย keys:
+    "knowledge_point", "difficulty", "question_type", "additional_requirements"
+
+  user_template: |
+    ข้อกำหนด:
+    {requirement_text}
+
+    คืนกลับ JSON เท่านั้น

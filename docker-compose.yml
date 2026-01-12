@@ -15,6 +15,56 @@
 
 services:
   # ============================================
+  # Ollama Service with bge-m3 Embedding Model
+  # ============================================
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      # Persist Ollama data including downloaded models
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    networks:
+      - deeptutor-network
+
+  # ============================================
+  # Ollama Model Initializer
+  # ============================================
+  # This service runs once to download the bge-m3 model
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: ollama-init
+    depends_on:
+      ollama:
+        condition: service_healthy
+    volumes:
+      - ollama-data:/root/.ollama
+    networks:
+      - deeptutor-network
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        echo "🔄 Checking if bge-m3 model is already available..."
+        if ollama list | grep -q "bge-m3"; then
+          echo "✅ bge-m3 model already exists, skipping download"
+        else
+          echo "📥 Pulling bge-m3 embedding model..."
+          ollama pull bge-m3
+          echo "✅ bge-m3 model downloaded successfully"
+        fi
+        echo "🎉 Ollama initialization complete"
+    restart: "no"
+
+  # ============================================
   # All-in-One DeepTutor Service
   # ============================================
   deeptutor:
@@ -27,6 +77,11 @@ services:
         - BACKEND_PORT=${BACKEND_PORT:-8001}
     container_name: deeptutor
     restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
     ports:
       - "${BACKEND_PORT:-8001}:${BACKEND_PORT:-8001}"
       - "${FRONTEND_PORT:-3782}:${FRONTEND_PORT:-3782}"
@@ -88,3 +143,10 @@ services:
 networks:
   deeptutor-network:
     driver: bridge
+
+# ============================================
+# Volumes
+# ============================================
+volumes:
+  ollama-data:
+    driver: local

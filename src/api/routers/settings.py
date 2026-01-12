@@ -176,15 +176,15 @@ SETTINGS_FILE = Path(__file__).parent.parent.parent.parent / "data" / "user" / "
 # Default UI settings
 DEFAULT_UI_SETTINGS = {
     "theme": "light",
-    "language": "en",  # Interface language
-    "output_language": "en",  # Output preference (legacy, might move to main.yaml)
+    "language": "en",  # Interface language (en, zh, th)
+    "output_language": "en",  # Output preference (en, zh, th) (legacy, might move to main.yaml)
 }
 
 
 class UISettings(BaseModel):
     theme: Literal["light", "dark"] = "light"
-    language: Literal["zh", "en"] = "en"
-    output_language: Literal["zh", "en"] = "en"
+    language: Literal["zh", "en", "th"] = "en"
+    output_language: Literal["zh", "en", "th"] = "en"
 
 
 class FullSettingsResponse(BaseModel):
@@ -345,7 +345,7 @@ async def get_system_language():
 
 
 class SystemLanguageUpdate(BaseModel):
-    language: Literal["zh", "en"]
+    language: Literal["zh", "en", "th"]
 
 
 @router.put("/system-language")

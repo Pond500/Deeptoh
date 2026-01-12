@@ -22,6 +22,7 @@ class PromptManager:
     LANGUAGE_FALLBACKS = {
         "zh": ["zh", "en"],
         "en": ["en", "zh"],
+        "th": ["th", "en", "zh"],  # Thai falls back to English, then Chinese
     }
 
     # Supported modules

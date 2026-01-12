@@ -361,12 +361,13 @@ def parse_language(language: Any) -> str:
     Supported language representations:
     - English: "en", "english", "English"
     - Chinese: "zh", "chinese", "Chinese"
+    - Thai: "th", "thai", "Thai"
 
     Args:
-        language: Language configuration value (can be "zh"/"en"/"Chinese"/"English" etc.)
+        language: Language configuration value (can be "zh"/"en"/"th"/"Chinese"/"English"/"Thai" etc.)
 
     Returns:
-        Standardized language code: 'zh' or 'en', defaults to 'zh'
+        Standardized language code: 'zh', 'en', or 'th', defaults to 'zh'
     """
     if not language:
         return "zh"
@@ -377,6 +378,8 @@ def parse_language(language: Any) -> str:
             return "en"
         if lang_lower in ["zh", "chinese"]:
             return "zh"
+        if lang_lower in ["th", "thai"]:
+            return "th"
 
     return "zh"  # Default Chinese
 
